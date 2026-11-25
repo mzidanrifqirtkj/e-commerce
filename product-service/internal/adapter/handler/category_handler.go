@@ -28,11 +28,10 @@ type categoryHandler struct {
 	categoryService service.CategoryServiceInterface
 }
 
-// respondError logs one line for the failing branch and answers with the status
-// carried by apperror, or 500 for anything that is not an apperror.
-func respondError(c echo.Context, tag string, err error) error {
-	log.Printf("[%s] %v", tag, err)
-
+// respondError answers with the status carried by apperror, or 500 for anything
+// that is not an apperror. It does not log: the repository or service that
+// produced the error already logged it.
+func respondError(c echo.Context, err error) error {
 	if appErr, ok := errors.AsType[*apperror.Error](err); ok {
 		return c.JSON(appErr.Code, response.DefaultResponse{Message: appErr.Message})
 	}
@@ -95,7 +94,7 @@ func (h *categoryHandler) Create(c echo.Context) error {
 	}
 
 	if err := h.categoryService.Create(c.Request().Context(), reqEntity); err != nil {
-		return respondError(c, "CategoryHandler-3 Create", err)
+		return respondError(c, err)
 	}
 
 	return c.JSON(http.StatusCreated, response.DefaultResponse{Message: "category created successfully"})
@@ -110,7 +109,7 @@ func (h *categoryHandler) Delete(c echo.Context) error {
 	}
 
 	if err := h.categoryService.Delete(c.Request().Context(), slug); err != nil {
-		return respondError(c, "CategoryHandler-5 Delete", err)
+		return respondError(c, err)
 	}
 
 	return c.JSON(http.StatusOK, response.DefaultResponse{Message: "category deleted successfully"})
@@ -146,7 +145,7 @@ func (h *categoryHandler) GetAll(c echo.Context) error {
 
 	categories, countData, totalPage, err := h.categoryService.GetAll(c.Request().Context(), query)
 	if err != nil {
-		return respondError(c, "CategoryHandler-6 GetAll", err)
+		return respondError(c, err)
 	}
 
 	respCategories := make([]response.CategoryResponse, len(categories))
@@ -176,7 +175,7 @@ func (h *categoryHandler) GetBySlug(c echo.Context) error {
 
 	category, err := h.categoryService.GetBySlug(c.Request().Context(), slug)
 	if err != nil {
-		return respondError(c, "CategoryHandler-8 GetBySlug", err)
+		return respondError(c, err)
 	}
 
 	return c.JSON(http.StatusOK, response.DefaultResponse{
@@ -227,7 +226,7 @@ func (h *categoryHandler) Update(c echo.Context) error {
 	}
 
 	if err := h.categoryService.Update(c.Request().Context(), slug, reqEntity); err != nil {
-		return respondError(c, "CategoryHandler-13 Update", err)
+		return respondError(c, err)
 	}
 
 	return c.JSON(http.StatusOK, response.DefaultResponse{Message: "category updated successfully"})

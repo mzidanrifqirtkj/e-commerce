@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"product-service/internal/adapter"
+	"product-service/internal/adapter/handler/request"
 	"product-service/internal/adapter/handler/response"
 	"product-service/internal/core/domain/entity"
 	"product-service/internal/core/service"
@@ -19,6 +20,9 @@ import (
 type ProductHandlerInterface interface {
 	GetAll(publishedOnly bool) echo.HandlerFunc
 	GetByID(publishedOnly bool) echo.HandlerFunc
+	Create(c echo.Context) error
+	Update(c echo.Context) error
+	Delete(c echo.Context) error
 }
 
 type productHandler struct {
@@ -68,7 +72,7 @@ func (p *productHandler) GetAll(publishedOnly bool) echo.HandlerFunc {
 
 		products, countData, totalPage, err := p.productService.GetAll(c.Request().Context(), query)
 		if err != nil {
-			return respondError(c, "ProductHandler-1 GetAll", err)
+			return respondError(c, err)
 		}
 
 		respProducts := make([]response.ProductListResponse, len(products))
@@ -107,13 +111,155 @@ func (p *productHandler) GetByID(publishedOnly bool) echo.HandlerFunc {
 
 		product, err := p.productService.GetByID(c.Request().Context(), uint(id), status)
 		if err != nil {
-			return respondError(c, "ProductHandler-3 GetByID", err)
+			return respondError(c, err)
 		}
 
 		return c.JSON(http.StatusOK, response.DefaultResponse{
 			Message: "product retrieved successfully",
 			Data:    toProductDetailResponse(*product),
 		})
+	}
+}
+
+// Create implements [ProductHandlerInterface]. Admin only: the route sits behind
+// the token middleware.
+func (p *productHandler) Create(c echo.Context) error {
+	req := request.ProductRequest{}
+	if err := c.Bind(&req); err != nil {
+		log.Printf("[ProductHandler-4] Create: %v", err)
+		return c.JSON(http.StatusBadRequest, response.DefaultResponse{Message: err.Error()})
+	}
+
+	if err := c.Validate(&req); err != nil {
+		log.Printf("[ProductHandler-5] Create: %v", err)
+		return c.JSON(http.StatusUnprocessableEntity, response.DefaultResponse{Message: err.Error()})
+	}
+
+	// an omitted status stays unpublished so a new product is never public by accident
+	status := "unpublished"
+	if req.Status != nil {
+		status = *req.Status
+	}
+
+	if err := p.productService.Create(c.Request().Context(), requestToProductEntity(req, status)); err != nil {
+		return respondError(c, err)
+	}
+
+	return c.JSON(http.StatusCreated, response.DefaultResponse{Message: "product created successfully"})
+}
+
+// Update implements [ProductHandlerInterface]. Admin only: the route sits behind
+// the token middleware.
+func (p *productHandler) Update(c echo.Context) error {
+	id, err := conv.StringToInt64(c.Param("id"))
+	if err != nil || id <= 0 {
+		log.Printf("[ProductHandler-7] Update: invalid id %q", c.Param("id"))
+		return c.JSON(http.StatusBadRequest, response.DefaultResponse{Message: "invalid product id"})
+	}
+
+	req := request.ProductRequest{}
+	if err := c.Bind(&req); err != nil {
+		log.Printf("[ProductHandler-8] Update: %v", err)
+		return c.JSON(http.StatusBadRequest, response.DefaultResponse{Message: err.Error()})
+	}
+
+	if err := c.Validate(&req); err != nil {
+		log.Printf("[ProductHandler-9] Update: %v", err)
+		return c.JSON(http.StatusUnprocessableEntity, response.DefaultResponse{Message: err.Error()})
+	}
+
+	// the repository writes every column, so an omitted status would silently
+	// become an empty string; require it instead of guessing
+	if req.Status == nil {
+		log.Printf("[ProductHandler-10] Update: status is required")
+		return c.JSON(http.StatusUnprocessableEntity, response.DefaultResponse{Message: "status is required"})
+	}
+
+	// a child ID must already belong to this product; otherwise the repository
+	// re-parents another product's variant onto this one
+	if req.Details != nil {
+		existing, err := p.productService.GetByID(c.Request().Context(), uint(id), nil)
+		if err != nil {
+			return respondError(c, err)
+		}
+
+		owned := make(map[int64]bool, len(existing.Child))
+		for _, child := range existing.Child {
+			owned[child.ID] = true
+		}
+
+		for _, d := range req.Details {
+			if d.ID != nil && !owned[*d.ID] {
+				log.Printf("[ProductHandler-13] Update: variant %d not in product %d", *d.ID, id)
+				return c.JSON(http.StatusUnprocessableEntity, response.DefaultResponse{Message: "variant does not belong to this product"})
+			}
+		}
+	}
+
+	reqEntity := requestToProductEntity(req, *req.Status)
+
+	// the repository treats nil children as "not sent" and an empty slice as
+	// "delete all variants", so an omitted details list must stay nil
+	if req.Details == nil {
+		reqEntity.Child = nil
+	}
+
+	// an existing variant keeps its ID so the repository updates it in place;
+	// a variant without ID is inserted as new
+	for i, d := range req.Details {
+		if d.ID != nil {
+			reqEntity.Child[i].ID = *d.ID
+		}
+	}
+
+	if err := p.productService.Update(c.Request().Context(), uint(id), reqEntity); err != nil {
+		return respondError(c, err)
+	}
+
+	return c.JSON(http.StatusOK, response.DefaultResponse{Message: "product updated successfully"})
+}
+
+// Delete implements [ProductHandlerInterface]. Admin only: the route sits behind
+// the token middleware. The repository refuses a product that still has variants.
+func (p *productHandler) Delete(c echo.Context) error {
+	id, err := conv.StringToInt64(c.Param("id"))
+	if err != nil || id <= 0 {
+		log.Printf("[ProductHandler-14] Delete: invalid id %q", c.Param("id"))
+		return c.JSON(http.StatusBadRequest, response.DefaultResponse{Message: "invalid product id"})
+	}
+
+	if err := p.productService.Delete(c.Request().Context(), uint(id)); err != nil {
+		return respondError(c, err)
+	}
+
+	return c.JSON(http.StatusOK, response.DefaultResponse{Message: "product deleted successfully"})
+}
+
+// requestToProductEntity maps the write payload to the entity. Each variant
+// inherits the parent's category and status, because the FK and the public
+// filter read those columns on the child row.
+func requestToProductEntity(req request.ProductRequest, status string) entity.ProductEntity {
+	children := make([]entity.ProductEntity, len(req.Details))
+	for i, d := range req.Details {
+		children[i] = entity.ProductEntity{
+			CategorySlug: req.CategorySlug,
+			Status:       status,
+			Image:        d.Image,
+			Weight:       d.Weight,
+			Stock:        d.Stock,
+			RegularPrice: d.RegularPrice,
+			SalePrice:    d.SalePrice,
+		}
+	}
+
+	return entity.ProductEntity{
+		CategorySlug: req.CategorySlug,
+		Name:         req.Name,
+		Unit:         req.Unit,
+		Variant:      req.Variant,
+		Description:  req.Description,
+		Status:       status,
+		Child:        children,
 	}
 }
 
@@ -184,6 +330,9 @@ func NewProductHandler(
 	adminGroup.Use(mid.CheckToken())
 	adminGroup.GET("", h.GetAll(false))
 	adminGroup.GET("/:id", h.GetByID(false))
+	adminGroup.POST("", h.Create)
+	adminGroup.PUT("/:id", h.Update)
+	adminGroup.DELETE("/:id", h.Delete)
 
 	return h
 }

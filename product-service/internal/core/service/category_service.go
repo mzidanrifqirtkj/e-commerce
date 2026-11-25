@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log"
 	"product-service/internal/adapter/repository"
 	"product-service/internal/core/domain/apperror"
 	"product-service/internal/core/domain/entity"
@@ -30,6 +31,7 @@ func (s *categoryService) Create(ctx context.Context, req entity.CategoryEntity)
 	// a name made only of non-ASCII characters slugifies to "", and "" is a real
 	// value in a UNIQUE column: the second such category would collide
 	if req.Slug == "" {
+		log.Printf("[CategoryService-1] Create: name %q slugifies to empty", req.Name)
 		return apperror.ErrInvalidRequest
 	}
 

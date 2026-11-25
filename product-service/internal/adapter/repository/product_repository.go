@@ -84,7 +84,9 @@ func (p *productcategoryRepository) Update(ctx context.Context, id uint, req ent
 
 		// nil = not sent, leave children untouched; empty slice = replace with none.
 		if req.Child != nil {
-			if err := tx.Model(&modelProduct).Association("Children").Replace(children); err != nil {
+			// Unscoped: hard delete children missing from the list. Without it GORM only
+			// sets their parent_id to NULL, which turns them into public top-level products.
+			if err := tx.Model(&modelProduct).Association("Children").Unscoped().Replace(children); err != nil {
 				log.Printf("[ProductRepository-16] Update: %v", err)
 				return err
 			}

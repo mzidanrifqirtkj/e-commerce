@@ -9,6 +9,7 @@ import (
 	"product-service/internal/core/domain/apperror"
 	"product-service/internal/core/domain/entity"
 	"product-service/internal/core/domain/model"
+	"product-service/utils/conv"
 	"strings"
 
 	"gorm.io/gorm"
@@ -16,7 +17,7 @@ import (
 
 type ProductRepositoryInterface interface {
 	GetAll(ctx context.Context, req entity.QueryStringProduct) ([]entity.ProductEntity, int64, int64, error)
-	GetByID(ctx context.Context, id uint) (*entity.ProductEntity, error)
+	GetByID(ctx context.Context, id uint, status *bool) (*entity.ProductEntity, error)
 	Create(ctx context.Context, req entity.ProductEntity) error
 	Update(ctx context.Context, id uint, req entity.ProductEntity) error
 	Delete(ctx context.Context, id uint) error
@@ -128,12 +129,17 @@ func (p *productcategoryRepository) Delete(ctx context.Context, id uint) error {
 }
 
 // GetByID implements [ProductRepositoryInterface].
-func (p *productcategoryRepository) GetByID(ctx context.Context, id uint) (*entity.ProductEntity, error) {
-	var modelProduct model.Product
-	if err := p.db.WithContext(ctx).
+func (p *productcategoryRepository) GetByID(ctx context.Context, id uint, status *bool) (*entity.ProductEntity, error) {
+	query := p.db.WithContext(ctx).
 		Preload("Category").
 		Preload("Children.Category").
-		First(&modelProduct, "id = ?", id).Error; err != nil {
+		Where("id = ?", id)
+	if status != nil {
+		query = query.Where("status = ?", conv.BoolToStatus(*status))
+	}
+
+	var modelProduct model.Product
+	if err := query.First(&modelProduct).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			log.Printf("[ProductRepository-5] GetByID: product %d not found", id)
 			return nil, apperror.ErrNotFound
@@ -184,7 +190,9 @@ func (p *productcategoryRepository) GetAll(ctx context.Context, req entity.Query
 	offset := (page - 1) * limit
 
 	search := "%" + req.Search + "%"
-	baseWhere := "name ILIKE ? OR description ILIKE ? OR unit ILIKE ?"
+	// parentheses matter: without them AND below binds tighter than OR and the
+	// status filter leaks rows that match only the search terms
+	baseWhere := "(name ILIKE ? OR description ILIKE ? OR unit ILIKE ?)"
 	baseArgs := []any{search, search, search}
 
 	if categorySlug != "" {
@@ -198,6 +206,10 @@ func (p *productcategoryRepository) GetAll(ctx context.Context, req entity.Query
 	if req.EndPrice > 0 {
 		baseWhere += " AND sale_price <= ?"
 		baseArgs = append(baseArgs, req.EndPrice)
+	}
+	if req.Status != nil {
+		baseWhere += " AND status = ?"
+		baseArgs = append(baseArgs, conv.BoolToStatus(*req.Status))
 	}
 
 	var countData int64

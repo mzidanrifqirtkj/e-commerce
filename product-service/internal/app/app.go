@@ -34,6 +34,9 @@ func RunServer() {
 	categoryRepo := repository.NewCategoryRepository(db.DB)
 	categoryService := service.NewCategoryService(categoryRepo)
 
+	productRepo := repository.NewProductRepository(db.DB)
+	productService := service.NewProductService(productRepo)
+
 	jwtService := service.NewJwtService(cfg)
 
 	e := echo.New()
@@ -44,6 +47,7 @@ func RunServer() {
 	e.Validator = customValidator
 
 	handler.NewCategoryHandler(e, categoryService, jwtService)
+	handler.NewProductHandler(e, productService, jwtService)
 
 	go func() {
 		if cfg.App.AppPort == "" {

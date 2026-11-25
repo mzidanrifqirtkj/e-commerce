@@ -27,4 +27,7 @@ type QueryStringProduct struct {
 	CategorySlug string
 	StartPrice   int64
 	EndPrice     int64
+	// Status filters by the published flag. nil = no filter (all rows);
+	// &true = published only, &false = unpublished only.
+	Status *bool
 }

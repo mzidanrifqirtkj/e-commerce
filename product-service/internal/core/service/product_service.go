@@ -8,7 +8,7 @@ import (
 
 type ProductServiceInterface interface {
 	GetAll(ctx context.Context, req entity.QueryStringProduct) ([]entity.ProductEntity, int64, int64, error)
-	GetByID(ctx context.Context, id uint) (*entity.ProductEntity, error)
+	GetByID(ctx context.Context, id uint, status *bool) (*entity.ProductEntity, error)
 	Create(ctx context.Context, req entity.ProductEntity) error
 	Update(ctx context.Context, id uint, req entity.ProductEntity) error
 	Delete(ctx context.Context, id uint) error
@@ -34,8 +34,8 @@ func (s *productService) GetAll(ctx context.Context, req entity.QueryStringProdu
 }
 
 // GetByID implements [ProductServiceInterface].
-func (s *productService) GetByID(ctx context.Context, id uint) (*entity.ProductEntity, error) {
-	return s.repo.GetByID(ctx, id)
+func (s *productService) GetByID(ctx context.Context, id uint, status *bool) (*entity.ProductEntity, error) {
+	return s.repo.GetByID(ctx, id, status)
 }
 
 // Update implements [ProductServiceInterface].

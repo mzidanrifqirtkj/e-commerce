@@ -12,6 +12,7 @@ import (
 	"product-service/internal/adapter/handler"
 	"product-service/internal/adapter/repository"
 	"product-service/internal/core/service"
+	"product-service/utils/storage"
 	validators "product-service/utils/validator"
 
 	"github.com/go-playground/validator/v10/translations/en"
@@ -48,6 +49,9 @@ func RunServer() {
 
 	handler.NewCategoryHandler(e, categoryService, jwtService)
 	handler.NewProductHandler(e, productService, jwtService)
+
+	storageHandler := storage.NewSupabase(cfg)
+	handler.NewUploadImage(e, jwtService, storageHandler)
 
 	go func() {
 		if cfg.App.AppPort == "" {

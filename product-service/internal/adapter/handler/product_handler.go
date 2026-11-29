@@ -327,7 +327,7 @@ func NewProductHandler(
 
 	mid := adapter.NewMiddlewareAdapter(jwtService)
 	adminGroup := e.Group("/admin/products")
-	adminGroup.Use(mid.CheckToken())
+	adminGroup.Use(mid.CheckToken(), adapter.RequireRole(adapter.RoleSuperAdmin))
 	adminGroup.GET("", h.GetAll(false))
 	adminGroup.GET("/:id", h.GetByID(false))
 	adminGroup.POST("", h.Create)

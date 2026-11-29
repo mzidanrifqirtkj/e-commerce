@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"product-service/config"
@@ -20,6 +21,9 @@ const ContextUser = "user"
 
 // customerRole is the only role barred from /admin routes.
 const customerRole = "Customer"
+
+// RoleSuperAdmin matches the role name seeded in user-service (role_seed.go).
+const RoleSuperAdmin = "Super Admin"
 
 type MiddlewareAdapterInterface interface {
 	CheckToken() echo.MiddlewareFunc
@@ -92,6 +96,39 @@ func (m *middlewareAdapter) CheckToken() echo.MiddlewareFunc {
 			// stored as the raw session string to stay compatible with the
 			// handlers, which do c.Get(ContextUser).(string)
 			e.Set(ContextUser, getSession)
+			return next(e)
+		}
+	}
+}
+
+// RequireRole allows only the listed role names. It must run after CheckToken,
+// which stores the session under ContextUser; this reads the role from there.
+// Whitelist on purpose: a role added later is denied until listed here.
+func RequireRole(roles ...string) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(e echo.Context) error {
+			respErr := response.DefaultResponse{}
+
+			session, ok := e.Get(ContextUser).(string)
+			if !ok {
+				log.Printf("[MiddlewareAdapter-7] RequireRole: no session in context, CheckToken must run first")
+				respErr.Message = "Internal server error"
+				return e.JSON(http.StatusInternalServerError, respErr)
+			}
+
+			jwtUserData := entity.JwtUserData{}
+			if err := json.Unmarshal([]byte(session), &jwtUserData); err != nil {
+				log.Printf("[MiddlewareAdapter-8] RequireRole: %v", err)
+				respErr.Message = "Internal server error"
+				return e.JSON(http.StatusInternalServerError, respErr)
+			}
+
+			if !slices.Contains(roles, jwtUserData.RoleName) {
+				log.Printf("[MiddlewareAdapter-9] RequireRole: role %q not allowed", jwtUserData.RoleName)
+				respErr.Message = "Forbidden"
+				return e.JSON(http.StatusForbidden, respErr)
+			}
+
 			return next(e)
 		}
 	}

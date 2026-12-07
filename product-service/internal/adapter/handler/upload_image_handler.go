@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"product-service/internal/adapter"
 	"product-service/internal/adapter/handler/response"
+	"product-service/internal/adapter/storage"
 	"product-service/internal/core/service"
-	"product-service/utils/storage"
 	"time"
 
 	"github.com/google/uuid"

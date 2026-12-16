@@ -11,8 +11,8 @@ import (
 	"product-service/config"
 	"product-service/internal/adapter/handler"
 	"product-service/internal/adapter/repository"
+	"product-service/internal/adapter/storage"
 	"product-service/internal/core/service"
-	"product-service/utils/storage"
 	validators "product-service/utils/validator"
 
 	"github.com/go-playground/validator/v10/translations/en"

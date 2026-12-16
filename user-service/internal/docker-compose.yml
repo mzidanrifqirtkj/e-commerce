@@ -65,10 +65,14 @@ services:
 
 volumes:
   postgres_data:
+    name: internal_postgres_data
     external: true
   rabbitmq_data:
+    name: internal_rabbitmq_data
     external: true
   elasticsearch_data:
+    name: internal_elasticsearch_data
     external: true
   redis_data:
+    name: internal_redis_data
     external: true
